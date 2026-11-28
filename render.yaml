@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: tupleloom-studio
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 24.17.0
+      - key: TUPLELOOM_SECRET
+        generateValue: true
