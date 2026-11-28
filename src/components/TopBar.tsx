@@ -357,12 +357,20 @@ export const TopBar: React.FC = () => {
               onClick={() => setUserMenuOpen((o) => !o)}
               className="flex items-center gap-1.5 pl-1.5 pr-2 py-1 rounded-lg border border-slate-200 dark:border-[#253050] bg-slate-50 dark:bg-[#151c31] hover:border-indigo-500/50 transition"
             >
-              <span
-                className="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold text-white"
-                style={{ backgroundColor: user.avatar_color }}
-              >
-                {user.full_name.slice(0, 1).toUpperCase()}
-              </span>
+              {user.avatar_url ? (
+                <img
+                  src={user.avatar_url}
+                  alt={user.full_name}
+                  className="w-5 h-5 rounded-full object-cover"
+                />
+              ) : (
+                <span
+                  className="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold text-white"
+                  style={{ backgroundColor: user.avatar_color }}
+                >
+                  {user.full_name.slice(0, 1).toUpperCase()}
+                </span>
+              )}
               <span className="hidden lg:inline text-xs font-medium text-slate-800 dark:text-slate-200 max-w-[90px] truncate">
                 {user.full_name}
               </span>

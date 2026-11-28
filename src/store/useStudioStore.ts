@@ -23,7 +23,7 @@ import { createBlankProject, createEcommerceStarter, createSaasStarter } from '.
 import { getEngine, syncSchemaToEngine } from '../engines/sqlEngineManager';
 import { generateSqlDDL } from '../utils/sqlGenerator';
 import { generateSeedData } from '../utils/seeder';
-import { api, getAuthToken } from '../api/client';
+import { api, getAuthToken, setAuthToken } from '../api/client';
 
 const LOCAL_PROJECTS_KEY = 'tupleloom_local_projects_v1';
 const SETTINGS_KEY = 'tupleloom_settings_v1';
@@ -303,8 +303,23 @@ export const useStudioStore = create<StudioState>((set, get) => {
 
       state.addLog('ENGINE', 'TupleLoom Multi-Engine Runtime ready (PostgreSQL · SQLite · DuckDB WASM).');
 
-      // Check shared link ?share=<token>
+      // Handle OAuth callback (?auth_token=... or ?auth_error=...)
       const params = new URLSearchParams(window.location.search);
+      const oauthToken = params.get('auth_token');
+      const oauthError = params.get('auth_error');
+      if (oauthToken) {
+        setAuthToken(oauthToken);
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete('auth_token');
+        window.history.replaceState({}, '', cleanUrl.toString());
+      } else if (oauthError) {
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete('auth_error');
+        window.history.replaceState({}, '', cleanUrl.toString());
+        state.showToast(oauthError, 'error');
+      }
+
+      // Check shared link ?share=<token>
       const shareToken = params.get('share');
       if (shareToken) {
         try {

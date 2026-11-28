@@ -369,11 +369,34 @@ export const ShareModal: React.FC = () => {
 export const AuthModal: React.FC = () => {
   const { setUser, setActiveModal, showToast, refreshComments } = useStudioStore();
   const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [email, setEmail] = useState('demo@tupleloom.local');
-  const [password, setPassword] = useState('demo1234');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [providers, setProviders] = useState<{ google: boolean; github: boolean }>({
+    google: false,
+    github: false,
+  });
+
+  React.useEffect(() => {
+    api
+      .getAuthProviders()
+      .then(setProviders)
+      .catch(() => {});
+  }, []);
+
+  const handleOAuth = (provider: 'google' | 'github') => {
+    if (!providers[provider]) {
+      setError(
+        provider === 'google'
+          ? 'Google OAuth chưa cấu hình env trên server (cần thêm GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET trên Render).'
+          : 'GitHub OAuth chưa cấu hình env trên server (cần thêm GITHUB_CLIENT_ID & GITHUB_CLIENT_SECRET trên Render).'
+      );
+      return;
+    }
+    window.location.href = `/api/auth/${provider}`;
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -397,95 +420,155 @@ export const AuthModal: React.FC = () => {
 
   return (
     <ModalShell
-      title={mode === 'login' ? 'Sign in to TupleLoom Cloud' : 'Create Account'}
+      title={mode === 'login' ? 'Sign in to TupleLoom Cloud' : 'Create TupleLoom Account'}
       onClose={() => setActiveModal(null)}
       width="max-w-md"
     >
-      <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
-        <div className="flex p-1 rounded-lg bg-slate-100 dark:bg-[#0d111e] border border-slate-200 dark:border-[#242e4c]">
+      <div className="space-y-4 text-xs">
+        {/* Social OAuth Buttons */}
+        <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
-            onClick={() => setMode('login')}
-            className={`flex-1 py-1.5 rounded-md font-medium transition flex items-center justify-center gap-1.5 ${
-              mode === 'login' ? 'bg-indigo-600 text-white' : 'text-slate-400'
-            }`}
+            onClick={() => handleOAuth('google')}
+            className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border border-slate-200 dark:border-[#283354] bg-white dark:bg-[#151c31] hover:border-indigo-500/60 hover:bg-slate-50 dark:hover:bg-[#1b2440] text-slate-800 dark:text-slate-100 font-medium transition shadow-sm"
           >
-            <LogIn className="w-3.5 h-3.5" />
-            Sign in
+            <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
+              <path
+                fill="#4285F4"
+                d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"
+              />
+            </svg>
+            <span>Google</span>
           </button>
+
           <button
             type="button"
-            onClick={() => {
-              setMode('register');
-              setEmail('');
-              setPassword('');
-            }}
-            className={`flex-1 py-1.5 rounded-md font-medium transition flex items-center justify-center gap-1.5 ${
-              mode === 'register' ? 'bg-indigo-600 text-white' : 'text-slate-400'
-            }`}
+            onClick={() => handleOAuth('github')}
+            className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border border-slate-200 dark:border-[#283354] bg-white dark:bg-[#151c31] hover:border-indigo-500/60 hover:bg-slate-50 dark:hover:bg-[#1b2440] text-slate-800 dark:text-slate-100 font-medium transition shadow-sm"
           >
-            <UserPlus className="w-3.5 h-3.5" />
-            Register
+            <svg className="w-4 h-4 shrink-0 fill-current" viewBox="0 0 24 24">
+              <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
+            </svg>
+            <span>GitHub</span>
           </button>
         </div>
 
-        {mode === 'register' && (
+        <div className="relative flex items-center py-0.5">
+          <div className="flex-grow border-t border-slate-200 dark:border-[#222c49]" />
+          <span className="shrink mx-3 text-[11px] text-slate-400">or continue with email</span>
+          <div className="flex-grow border-t border-slate-200 dark:border-[#222c49]" />
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-3">
+          <div className="flex p-1 rounded-lg bg-slate-100 dark:bg-[#0d111e] border border-slate-200 dark:border-[#242e4c]">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('login');
+                setError('');
+              }}
+              className={`flex-1 py-1.5 rounded-md font-medium transition flex items-center justify-center gap-1.5 ${
+                mode === 'login' ? 'bg-indigo-600 text-white' : 'text-slate-400'
+              }`}
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              Sign in
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('register');
+                setError('');
+              }}
+              className={`flex-1 py-1.5 rounded-md font-medium transition flex items-center justify-center gap-1.5 ${
+                mode === 'register' ? 'bg-indigo-600 text-white' : 'text-slate-400'
+              }`}
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              Register
+            </button>
+          </div>
+
+          {mode === 'register' && (
+            <label className="block space-y-1">
+              <span className="text-slate-500 dark:text-slate-400">Full Name</span>
+              <input
+                required
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Jane Architect"
+                className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0b0e17] border border-slate-200 dark:border-[#242e4c] focus:outline-none focus:border-indigo-500"
+              />
+            </label>
+          )}
+
           <label className="block space-y-1">
-            <span className="text-slate-500 dark:text-slate-400">Full Name</span>
+            <span className="text-slate-500 dark:text-slate-400">Email</span>
             <input
+              type="email"
               required
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              placeholder="Jane Architect"
-              className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0b0e17] border border-slate-200 dark:border-[#242e4c]"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@example.com"
+              className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0b0e17] border border-slate-200 dark:border-[#242e4c] focus:outline-none focus:border-indigo-500"
             />
           </label>
-        )}
 
-        <label className="block space-y-1">
-          <span className="text-slate-500 dark:text-slate-400">Email</span>
-          <input
-            type="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0b0e17] border border-slate-200 dark:border-[#242e4c]"
-          />
-        </label>
+          <label className="block space-y-1">
+            <span className="text-slate-500 dark:text-slate-400">Password</span>
+            <input
+              type="password"
+              required
+              minLength={6}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••••"
+              className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0b0e17] border border-slate-200 dark:border-[#242e4c] focus:outline-none focus:border-indigo-500"
+            />
+          </label>
 
-        <label className="block space-y-1">
-          <span className="text-slate-500 dark:text-slate-400">Password</span>
-          <input
-            type="password"
-            required
-            minLength={6}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0b0e17] border border-slate-200 dark:border-[#242e4c]"
-          />
-        </label>
+          {error && (
+            <div className="p-2.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-400 leading-relaxed">
+              {error}
+            </div>
+          )}
 
-        {error && (
-          <div className="p-2.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-400">
-            {error}
-          </div>
-        )}
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full py-2.5 rounded-lg font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition shadow-sm"
+          >
+            {loading ? 'Please wait...' : mode === 'login' ? 'Sign in with Email' : 'Create Account'}
+          </button>
 
-        {mode === 'login' && (
-          <div className="p-2.5 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-[11px] text-slate-400">
-            Pre-filled local demo account: <code className="text-indigo-300">demo@tupleloom.local</code> /{' '}
-            <code className="text-indigo-300">demo1234</code>
-          </div>
-        )}
-
-        <button
-          type="submit"
-          disabled={loading}
-          className="w-full py-2.5 rounded-lg font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition"
-        >
-          {loading ? 'Please wait...' : mode === 'login' ? 'Sign in' : 'Create Account'}
-        </button>
-      </form>
+          {mode === 'login' && (
+            <div className="text-center pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setEmail('demo@tupleloom.local');
+                  setPassword('demo1234');
+                }}
+                className="text-[11px] text-slate-400 hover:text-indigo-400 transition"
+              >
+                Quick fill demo account
+              </button>
+            </div>
+          )}
+        </form>
+      </div>
     </ModalShell>
   );
 };

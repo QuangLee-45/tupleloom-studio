@@ -16,12 +16,218 @@ app.use(express.json({ limit: '15mb' }));
 
 const AVATAR_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#06b6d4', '#8b5cf6', '#f97316'];
 
+const oauthStates = new Map();
+
+function createOAuthState(provider) {
+  const state = crypto.randomBytes(20).toString('hex');
+  oauthStates.set(state, { provider, exp: Date.now() + 10 * 60 * 1000 });
+  // Prune expired states
+  for (const [k, v] of oauthStates.entries()) {
+    if (v.exp < Date.now()) oauthStates.delete(k);
+  }
+  return state;
+}
+
+function consumeOAuthState(state, provider) {
+  const entry = oauthStates.get(state);
+  if (!entry || entry.provider !== provider || entry.exp < Date.now()) return false;
+  oauthStates.delete(state);
+  return true;
+}
+
+function getBaseUrl(req) {
+  if (process.env.APP_URL) return process.env.APP_URL.replace(/\/+$/, '');
+  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim();
+  const host = String(req.headers['x-forwarded-host'] || req.get('host') || `localhost:${PORT}`).split(',')[0].trim();
+  return `${proto}://${host}`;
+}
+
+function getClientRedirectUrl(req) {
+  if (process.env.CLIENT_URL) return process.env.CLIENT_URL.replace(/\/+$/, '');
+  const base = getBaseUrl(req);
+  // In local dev, Vite runs on 5173 while API is on 4000
+  if (base === `http://localhost:${PORT}` && !fs.existsSync(path.join(__dirname, '..', 'dist', 'index.html'))) {
+    return 'http://localhost:5173';
+  }
+  return base;
+}
+
+function upsertOAuthUser({ provider, providerId, email, fullName, avatarUrl }) {
+  const normEmail = String(email).trim().toLowerCase();
+  const existing = db.prepare('SELECT * FROM users WHERE email = ?').get(normEmail);
+  if (existing) {
+    db.prepare(
+      'UPDATE users SET full_name = COALESCE(NULLIF(?, ""), full_name), avatar_url = COALESCE(?, avatar_url), provider = ?, provider_id = ? WHERE id = ?'
+    ).run(fullName, avatarUrl || null, provider, String(providerId), existing.id);
+    return db
+      .prepare('SELECT id, email, full_name, avatar_color, avatar_url, provider, created_at FROM users WHERE id = ?')
+      .get(existing.id);
+  }
+
+  const id = `usr_${crypto.randomBytes(6).toString('hex')}`;
+  const color = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)];
+  const randomPwd = hashPassword(crypto.randomBytes(24).toString('hex'));
+  db.prepare(
+    'INSERT INTO users (id, email, full_name, password_hash, avatar_color, avatar_url, provider, provider_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+  ).run(id, normEmail, fullName || normEmail.split('@')[0], randomPwd, color, avatarUrl || null, provider, String(providerId));
+
+  return db
+    .prepare('SELECT id, email, full_name, avatar_color, avatar_url, provider, created_at FROM users WHERE id = ?')
+    .get(id);
+}
+
 // Health
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', service: 'tupleloom-api', timestamp: new Date().toISOString() });
 });
 
 // ================= AUTH =================
+app.get('/api/auth/providers', (_req, res) => {
+  res.json({
+    google: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
+    github: Boolean(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET),
+  });
+});
+
+// Google OAuth 2.0
+app.get('/api/auth/google', (req, res) => {
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  if (!clientId || !process.env.GOOGLE_CLIENT_SECRET) {
+    return res.redirect(`${getClientRedirectUrl(req)}/?auth_error=${encodeURIComponent('Google OAuth is not configured on server (missing GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET).')}`);
+  }
+  const redirectUri = `${getBaseUrl(req)}/api/auth/google/callback`;
+  const state = createOAuthState('google');
+  const params = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    response_type: 'code',
+    scope: 'openid email profile',
+    state,
+    prompt: 'select_account',
+  });
+  res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
+});
+
+app.get('/api/auth/google/callback', async (req, res) => {
+  const clientBase = getClientRedirectUrl(req);
+  try {
+    const code = String(req.query.code || '');
+    const state = String(req.query.state || '');
+    if (!code || !consumeOAuthState(state, 'google')) {
+      return res.redirect(`${clientBase}/?auth_error=${encodeURIComponent('Invalid or expired Google OAuth state.')}`);
+    }
+    const redirectUri = `${getBaseUrl(req)}/api/auth/google/callback`;
+    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code,
+        client_id: process.env.GOOGLE_CLIENT_ID,
+        client_secret: process.env.GOOGLE_CLIENT_SECRET,
+        redirect_uri: redirectUri,
+        grant_type: 'authorization_code',
+      }),
+    });
+    const tokenData = await tokenRes.json();
+    if (!tokenRes.ok || !tokenData.access_token) {
+      throw new Error(tokenData.error_description || tokenData.error || 'Failed to exchange Google token');
+    }
+    const profileRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: { Authorization: `Bearer ${tokenData.access_token}` },
+    });
+    const profile = await profileRes.json();
+    if (!profile.email) throw new Error('Google account did not return an email');
+
+    const user = upsertOAuthUser({
+      provider: 'google',
+      providerId: profile.sub,
+      email: profile.email,
+      fullName: profile.name || profile.email.split('@')[0],
+      avatarUrl: profile.picture,
+    });
+    const token = signToken(user);
+    res.redirect(`${clientBase}/?auth_token=${encodeURIComponent(token)}`);
+  } catch (err) {
+    res.redirect(`${clientBase}/?auth_error=${encodeURIComponent(err instanceof Error ? err.message : 'Google login failed')}`);
+  }
+});
+
+// GitHub OAuth 2.0
+app.get('/api/auth/github', (req, res) => {
+  const clientId = process.env.GITHUB_CLIENT_ID;
+  if (!clientId || !process.env.GITHUB_CLIENT_SECRET) {
+    return res.redirect(`${getClientRedirectUrl(req)}/?auth_error=${encodeURIComponent('GitHub OAuth is not configured on server (missing GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET).')}`);
+  }
+  const redirectUri = `${getBaseUrl(req)}/api/auth/github/callback`;
+  const state = createOAuthState('github');
+  const params = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    scope: 'read:user user:email',
+    state,
+  });
+  res.redirect(`https://github.com/login/oauth/authorize?${params.toString()}`);
+});
+
+app.get('/api/auth/github/callback', async (req, res) => {
+  const clientBase = getClientRedirectUrl(req);
+  try {
+    const code = String(req.query.code || '');
+    const state = String(req.query.state || '');
+    if (!code || !consumeOAuthState(state, 'github')) {
+      return res.redirect(`${clientBase}/?auth_error=${encodeURIComponent('Invalid or expired GitHub OAuth state.')}`);
+    }
+    const redirectUri = `${getBaseUrl(req)}/api/auth/github/callback`;
+    const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        client_id: process.env.GITHUB_CLIENT_ID,
+        client_secret: process.env.GITHUB_CLIENT_SECRET,
+        code,
+        redirect_uri: redirectUri,
+      }),
+    });
+    const tokenData = await tokenRes.json();
+    if (!tokenData.access_token) {
+      throw new Error(tokenData.error_description || tokenData.error || 'Failed to exchange GitHub token');
+    }
+
+    const ghHeaders = {
+      Authorization: `Bearer ${tokenData.access_token}`,
+      Accept: 'application/vnd.github+json',
+      'User-Agent': 'TupleLoom-Studio',
+    };
+    const profileRes = await fetch('https://api.github.com/user', { headers: ghHeaders });
+    const profile = await profileRes.json();
+
+    let email = profile.email;
+    if (!email) {
+      const emailsRes = await fetch('https://api.github.com/user/emails', { headers: ghHeaders });
+      const emails = await emailsRes.json();
+      if (Array.isArray(emails)) {
+        const primary = emails.find((e) => e.primary && e.verified) || emails.find((e) => e.verified) || emails[0];
+        email = primary?.email;
+      }
+    }
+    if (!email) email = `${profile.login}@users.noreply.github.com`;
+
+    const user = upsertOAuthUser({
+      provider: 'github',
+      providerId: profile.id,
+      email,
+      fullName: profile.name || profile.login,
+      avatarUrl: profile.avatar_url,
+    });
+    const token = signToken(user);
+    res.redirect(`${clientBase}/?auth_token=${encodeURIComponent(token)}`);
+  } catch (err) {
+    res.redirect(`${clientBase}/?auth_error=${encodeURIComponent(err instanceof Error ? err.message : 'GitHub login failed')}`);
+  }
+});
 app.post('/api/auth/register', (req, res) => {
   const email = String(req.body?.email || '').trim().toLowerCase();
   const password = String(req.body?.password || '');
@@ -64,6 +270,8 @@ app.post('/api/auth/login', (req, res) => {
     email: row.email,
     full_name: row.full_name,
     avatar_color: row.avatar_color,
+    avatar_url: row.avatar_url || null,
+    provider: row.provider || 'local',
     created_at: row.created_at,
   };
   const token = signToken(user);

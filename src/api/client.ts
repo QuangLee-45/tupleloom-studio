@@ -30,6 +30,10 @@ async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
 
 export const api = {
   // Auth
+  async getAuthProviders() {
+    return apiFetch<{ google: boolean; github: boolean }>('/api/auth/providers');
+  },
+
   async register(email: string, password: string, fullName: string) {
     const res = await apiFetch<{ user: AuthUser; token: string }>('/api/auth/register', {
       method: 'POST',

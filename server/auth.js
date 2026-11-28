@@ -56,7 +56,7 @@ export function extractUser(req) {
   const decoded = verifyToken(token);
   if (!decoded?.sub) return null;
   const user = db
-    .prepare('SELECT id, email, full_name, avatar_color, created_at FROM users WHERE id = ?')
+    .prepare('SELECT id, email, full_name, avatar_color, avatar_url, provider, created_at FROM users WHERE id = ?')
     .get(decoded.sub);
   return user || null;
 }

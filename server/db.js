@@ -23,6 +23,9 @@ db.exec(`
     full_name TEXT NOT NULL,
     password_hash TEXT NOT NULL,
     avatar_color TEXT NOT NULL DEFAULT '#6366f1',
+    avatar_url TEXT,
+    provider TEXT NOT NULL DEFAULT 'local',
+    provider_id TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
@@ -65,6 +68,12 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_comments_project ON comments(project_id);
   CREATE INDEX IF NOT EXISTS idx_versions_project ON versions(project_id);
 `);
+
+// Safe migration for existing databases
+const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+if (!userCols.includes('avatar_url')) db.exec('ALTER TABLE users ADD COLUMN avatar_url TEXT');
+if (!userCols.includes('provider')) db.exec("ALTER TABLE users ADD COLUMN provider TEXT NOT NULL DEFAULT 'local'");
+if (!userCols.includes('provider_id')) db.exec('ALTER TABLE users ADD COLUMN provider_id TEXT');
 
 export function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex');

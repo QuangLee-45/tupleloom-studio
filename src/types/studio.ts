@@ -163,6 +163,8 @@ export interface AuthUser {
   email: string;
   full_name: string;
   avatar_color: string;
+  avatar_url?: string | null;
+  provider?: 'local' | 'google' | 'github';
   created_at: string;
 }
 
