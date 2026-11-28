@@ -57,8 +57,8 @@ function upsertOAuthUser({ provider, providerId, email, fullName, avatarUrl }) {
   const existing = db.prepare('SELECT * FROM users WHERE email = ?').get(normEmail);
   if (existing) {
     db.prepare(
-      'UPDATE users SET full_name = COALESCE(NULLIF(?, ""), full_name), avatar_url = COALESCE(?, avatar_url), provider = ?, provider_id = ? WHERE id = ?'
-    ).run(fullName, avatarUrl || null, provider, String(providerId), existing.id);
+      "UPDATE users SET full_name = COALESCE(NULLIF(?, ''), full_name), avatar_url = COALESCE(?, avatar_url), provider = ?, provider_id = ? WHERE id = ?"
+    ).run(fullName || '', avatarUrl || null, provider, String(providerId), existing.id);
     return db
       .prepare('SELECT id, email, full_name, avatar_color, avatar_url, provider, created_at FROM users WHERE id = ?')
       .get(existing.id);
